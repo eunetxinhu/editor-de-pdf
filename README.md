@@ -1,5 +1,9 @@
 # Editor de PDF
 
+![Tela inicial do Editor de PDF](docs/screenshot.webp)
+
+**Usar agora:** https://eunetxinhu.github.io/editor-de-pdf/
+
 Ferramentas de PDF no estilo do iLovePDF, só que **100% no navegador**: nenhum arquivo é enviado para servidor. Basta abrir o `index.html` (ou publicar no GitHub Pages).
 
 ## Ferramentas
