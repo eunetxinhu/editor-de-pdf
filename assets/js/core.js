@@ -32,6 +32,16 @@ const LIBS = {
     qpdfWasm: CDN + '@neslinesli93/qpdf-wasm@0.3.1/dist/qpdf.wasm',
 };
 
+/* Hashes SRI: o navegador recusa o script se o CDN devolver algo diferente do esperado */
+const SRI = {
+    [LIBS.jszip]: 'sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG',
+    [LIBS.docx]: 'sha384-ud8085E8t6iW4uUom5nN5cpzTZ4OdsNKB/AKWfOsI62tzsoV2X7r7/o4KWESO8rq',
+    [LIBS.mammoth]: 'sha384-8NWE3bZDrmRI4IePMoQaEoLhAQ1MmRMJkdNgnGiHRFanTqsFKr0TmK6aSZvFJ/PO',
+    [LIBS.jspdf]: 'sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/',
+    [LIBS.html2canvas]: 'sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H',
+    [LIBS.qpdf]: 'sha384-viHHfnvZlwDzjAQCrTUX3UR1zDr3OW9ItyLOqwH2wTHYHXWK8NdKi5LFp++BT8NL',
+};
+
 const _scripts = {};
 function loadScript(url) {
     if (!_scripts[url]) {
@@ -39,6 +49,7 @@ function loadScript(url) {
             const s = document.createElement('script');
             s.src = url;
             s.async = true;
+            if (SRI[url]) { s.integrity = SRI[url]; s.crossOrigin = 'anonymous'; }
             s.onload = resolve;
             s.onerror = () => {
                 delete _scripts[url];
