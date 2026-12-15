@@ -441,8 +441,18 @@ async function applyEditorItems(doc, items) {
 function openSignatureModal(onDone) {
     const root = $('#modal-root');
     let tab = 'draw', color = '#111111', typedFont = 'Caveat', typed = '';
-    const close = () => { root.innerHTML = ''; document.removeEventListener('keydown', esc); };
-    const esc = e => { if (e.key === 'Escape') close(); };
+    const opener = document.activeElement;
+    const close = () => { root.replaceChildren(); document.removeEventListener('keydown', esc); opener?.focus?.(); };
+    const esc = e => {
+        if (e.key === 'Escape') return close();
+        if (e.key !== 'Tab') return;
+        // mantem o foco dentro da janela
+        const f = $$('button, input, [tabindex="0"]', root).filter(el => !el.disabled && el.offsetParent);
+        if (!f.length) return;
+        const first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
     document.addEventListener('keydown', esc);
 
     const pad = h('canvas.sig-pad');
@@ -563,6 +573,7 @@ function openSignatureModal(onDone) {
                 h('button.btn', { type: 'button', onclick: close }, 'Cancelar'),
                 h('button.btn.btn-primary', { type: 'button', onclick: finish }, 'Usar assinatura')))));
     drawTabs();
+    $('.modal button', root)?.focus();
 }
 
 /** Corta as bordas transparentes de um canvas */

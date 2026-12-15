@@ -1,0 +1,20 @@
+name: Testes
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+      - name: Verificar sintaxe dos scripts
+        run: for f in assets/js/*.js assets/js/tools/*.js tests/*.js; do node --check "$f"; done
+      - run: npm test

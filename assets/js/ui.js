@@ -479,8 +479,8 @@ class ToolPage {
         const opts = this.tool.options?.(this);
         if (opts) p.append(opts);
         this.progressBox = h('div.progress-wrap', { hidden: true },
-            h('div.progress', this.progressBar = h('div')),
-            this.progressText = h('span.progress-text'));
+            h('div.progress', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }, this.progressBar = h('div')),
+            this.progressText = h('span.progress-text', { role: 'status', 'aria-live': 'polite' }));
         this.actionBtn = h('button.btn.btn-primary.btn-big', { type: 'button', onclick: () => this.execute() },
             this.tool.actionLabel || this.tool.title);
         p.append(this.progressBox, this.actionBtn);
@@ -501,7 +501,9 @@ class ToolPage {
 
     progress(frac, text) {
         this.progressBox.hidden = false;
-        this.progressBar.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
+        const pct = Math.round(Math.max(0, Math.min(1, frac)) * 100);
+        this.progressBar.style.width = pct + '%';
+        this.progressBar.parentNode.setAttribute('aria-valuenow', String(pct));
         if (text) this.progressText.textContent = text;
     }
 
@@ -708,10 +710,34 @@ class ToolPage {
                     this.rotatePage(p, card, 90);
                 }
             };
+            const label = p.blank ? 'Página em branco' : `Página ${mode === 'organize' ? i + 1 : p.index + 1}`;
+            card.setAttribute('aria-label', label);
+            if (sel) { card.setAttribute('role', 'checkbox'); card.setAttribute('aria-checked', String(!!p.sel)); }
+            else if (mode === 'rotate') { card.setAttribute('role', 'button'); card.setAttribute('aria-label', label + ' — girar 90°'); }
             if (sel || mode === 'rotate') {
-                card.addEventListener('click', activate);
-                card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
+                card.addEventListener('click', () => { activate(); if (sel) card.setAttribute('aria-checked', String(!!p.sel)); });
             }
+            // teclado: Enter/Espaço ativam; setas movem o foco; Alt+setas reordenam (organizar)
+            if (mode !== 'view') card.addEventListener('keydown', e => {
+                if (e.target !== card) return;
+                if ((sel || mode === 'rotate') && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault(); card.click(); return;
+                }
+                const dir = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+                if (!dir) return;
+                e.preventDefault();
+                if (mode === 'organize' && e.altKey) {
+                    const j = i + dir;
+                    if (j < 0 || j >= this.pages.length) return;
+                    [this.pages[i], this.pages[j]] = [this.pages[j], this.pages[i]];
+                    const key = p.key;
+                    this.refreshPages();
+                    this.workspace.querySelector(`.page-card[data-key="${key}"]`)?.focus();
+                    return;
+                }
+                const cards = Array.from(grid.children);
+                cards[cards.indexOf(card) + dir]?.focus();
+            });
             grid.append(card);
             if (!p.blank) io.observe(card);
         });
