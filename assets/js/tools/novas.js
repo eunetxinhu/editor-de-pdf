@@ -92,18 +92,26 @@ App.register({
                 const page = await doc.getPage(n);
                 const vp = page.getViewport({ scale: 1 });
                 const tc = await page.getTextContent();
+                // junta os trechos de texto da página para achar valores partidos entre trechos
+                const parts = [];
+                let joined = '';
                 for (const it of tc.items) {
-                    if (!it.str) continue;
+                    if (!it.str) { if (it.hasEOL) joined += '\n'; continue; }
                     const m = pdfjsLib.Util.transform(vp.transform, it.transform);
-                    const hgt = Math.hypot(m[2], m[3]) || 10;
-                    const wTotal = it.width * vp.scale;
-                    for (const re of patterns) {
-                        re.lastIndex = 0;
-                        let mm;
-                        while ((mm = re.exec(it.str))) {
-                            if (!mm[0]) { re.lastIndex++; continue; }
-                            const a = mm.index / it.str.length, b = (mm.index + mm[0].length) / it.str.length;
-                            if (addRect(n - 1, m[4] + wTotal * a - 1.5, m[5] - hgt * 0.85, wTotal * (b - a) + 3, hgt * 1.05)) found++;
+                    parts.push({ start: joined.length, len: it.str.length, m, hgt: Math.hypot(m[2], m[3]) || 10, w: it.width * vp.scale });
+                    joined += it.str + (it.hasEOL ? '\n' : '');
+                }
+                for (const re of patterns) {
+                    re.lastIndex = 0;
+                    let mm;
+                    while ((mm = re.exec(joined))) {
+                        if (!mm[0]) { re.lastIndex++; continue; }
+                        const s0 = mm.index, e0 = mm.index + mm[0].length;
+                        for (const pt of parts) {
+                            const lo = Math.max(s0, pt.start), hi = Math.min(e0, pt.start + pt.len);
+                            if (hi <= lo) continue;
+                            const fa = (lo - pt.start) / pt.len, fb = (hi - pt.start) / pt.len;
+                            if (addRect(n - 1, pt.m[4] + pt.w * fa - 1.5, pt.m[5] - pt.hgt * 0.85, pt.w * (fb - fa) + 3, pt.hgt * 1.05)) found++;
                         }
                     }
                 }
@@ -436,13 +444,15 @@ App.register({
             st.fields = doc.getForm().getFields().map(fd => {
                 const kind = fieldKind(fd);
                 if (!kind) return null;
-                const e = { name: fd.getName(), kind, options: [], value: '' };
+                const e = { name: fd.getName(), kind, options: [], value: '', multi: false };
                 if (kind === 'text') e.value = fd.getText() || '';
                 else if (kind === 'check') e.value = fd.isChecked();
                 else if (kind === 'dropdown' || kind === 'radio' || kind === 'list') {
                     e.options = fd.getOptions();
                     const s = fd.getSelected();
-                    e.value = (Array.isArray(s) ? s[0] : s) || '';
+                    e.multi = typeof fd.isMultiselect === 'function' && fd.isMultiselect();
+                    // campos de seleção múltipla guardam todas as opções marcadas
+                    e.value = e.multi ? (Array.isArray(s) ? s : s ? [s] : []) : ((Array.isArray(s) ? s[0] : s) || '');
                 }
                 st.values[e.name] = e.value;
                 return e;
@@ -457,6 +467,10 @@ App.register({
             let ctl;
             if (fd.kind === 'text') ctl = F.text(v[fd.name], x => v[fd.name] = x);
             else if (fd.kind === 'check') return F.check(fd.name, v[fd.name], x => v[fd.name] = x);
+            else if (fd.multi) ctl = h('select.input', {
+                multiple: true, size: Math.min(6, fd.options.length || 1),
+                onchange: e => v[fd.name] = Array.from(e.target.selectedOptions, o => o.value),
+            }, fd.options.map(x => h('option', { value: x, selected: v[fd.name].includes(x) }, x)));
             else ctl = F.select([{ value: '', label: '—' }, ...fd.options.map(x => ({ value: x, label: x }))], v[fd.name], x => v[fd.name] = x);
             return F.field(fd.name, ctl);
         });
@@ -476,6 +490,7 @@ App.register({
                 const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
                 field.setText(PDF.safeText(font, v || '') || undefined);
             } else if (fd.kind === 'check') v ? field.check() : field.uncheck();
+            else if (fd.multi) { if (v.length) field.select(v); else field.clear(); }
             else if (v) field.select(v);
         }
         const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);

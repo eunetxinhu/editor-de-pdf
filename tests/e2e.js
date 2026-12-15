@@ -17,10 +17,14 @@ async function makeFixtures() {
         const mk = async (k, pages) => {
             const d = await PDFLib.PDFDocument.create();
             const f = await d.embedFont(PDFLib.StandardFonts.Helvetica);
+            const fb = await d.embedFont(PDFLib.StandardFonts.HelveticaBold);
             for (let i = 0; i < pages; i++) {
                 const p = d.addPage([595, 842]);
                 p.drawText(`Documento ${k} pagina ${i + 1}`, { x: 50, y: 700, size: 24, font: f });
                 p.drawText('CPF 123.456.789-09 segredo', { x: 50, y: 650, size: 14, font: f });
+                // valor partido em dois trechos de texto
+                p.drawText('CPF 987.654.', { x: 50, y: 600, size: 14, font: f });
+                p.drawText('321-00', { x: 50 + f.widthOfTextAtSize('CPF 987.654.', 14), y: 600, size: 14, font: fb });
             }
             return Array.from(await d.save());
         };
@@ -32,12 +36,24 @@ async function makeFixtures() {
         p.drawText('Documento A pagina 1', { x: 50, y: 700, size: 24, font: f });
         p.drawText('Texto totalmente novo', { x: 50, y: 650, size: 14, font: f });
         const changed = Array.from(await d.save());
+        // só um CPF partido em dois trechos (fontes diferentes), para testar a busca entre trechos
+        const sd = await PDFLib.PDFDocument.create();
+        const sf = await sd.embedFont(PDFLib.StandardFonts.Helvetica), sb = await sd.embedFont(PDFLib.StandardFonts.HelveticaBold);
+        const sp = sd.addPage([595, 842]);
+        sp.drawText('CPF 987.654.', { x: 50, y: 600, size: 14, font: sf });
+        sp.drawText('321-00', { x: 50 + sf.widthOfTextAtSize('CPF 987.654.', 14), y: 600, size: 14, font: sb });
+        const splitBytes = Array.from(await sd.save());
         // formulário
         const fd = await PDFLib.PDFDocument.create();
         const fp = fd.addPage([595, 842]);
         const form = fd.getForm();
         form.createTextField('nome').addToPage(fp, { x: 50, y: 700, width: 200, height: 24 });
         form.createCheckBox('aceito').addToPage(fp, { x: 50, y: 650, width: 18, height: 18 });
+        const ol = form.createOptionList('cores');
+        ol.addOptions(['azul', 'verde', 'rosa']);
+        ol.enableMultiselect();
+        ol.select(['azul', 'rosa']);
+        ol.addToPage(fp, { x: 50, y: 560, width: 120, height: 60 });
         const formBytes = Array.from(await fd.save());
         // imagem
         const c = document.createElement('canvas');
@@ -49,12 +65,12 @@ async function makeFixtures() {
         const docx = await Libs.docx();
         const wd = new docx.Document({ sections: [{ children: [new docx.Paragraph('Olá mundo')] }] });
         const dx = Array.from(new Uint8Array(await (await docx.Packer.toBlob(wd)).arrayBuffer()));
-        return { a, b, changed, formBytes, png, dx };
+        return { a, b, changed, formBytes, splitBytes, png, dx };
     });
     const w = (n, buf) => { const p = path.join(tmp, n); fs.writeFileSync(p, buf); return p; };
     return {
         a: w('a.pdf', Buffer.from(data.a)), b: w('b.pdf', Buffer.from(data.b)),
-        changed: w('alterado.pdf', Buffer.from(data.changed)), form: w('form.pdf', Buffer.from(data.formBytes)),
+        split: w('split.pdf', Buffer.from(data.splitBytes)), changed: w('alterado.pdf', Buffer.from(data.changed)), form: w('form.pdf', Buffer.from(data.formBytes)),
         png: w('foto.png', Buffer.from(data.png, 'base64')), docx: w('texto.docx', Buffer.from(data.dx)),
     };
 }
@@ -202,6 +218,15 @@ async function test(name, fn) {
             await pg.getByText(/trechos? marcados?/).waitFor({ timeout: 15000 });
         }, 3);
         check(!/123\.456\.789/.test(info.text), 'o CPF continuou no PDF');
+        check(!/987\.654/.test(info.text), 'o CPF partido em dois trechos continuou no PDF');
+    });
+    await test('redigir: acha valor partido entre trechos de texto', async () => {
+        const info = await pdfOut('redact', F.split, async pg => {
+            await pg.getByLabel('CPF').check();
+            await pg.getByRole('button', { name: 'Procurar e marcar' }).click();
+            await pg.getByText(/trechos? marcados?|Nada encontrado/).waitFor({ timeout: 15000 });
+        }, 1);
+        check(!/987\.654/.test(info.text), 'o CPF partido continuou no PDF');
     });
     await test('comparar PDFs', async () => {
         const info = await pdfOut('compare', [F.a, F.changed]);
@@ -219,10 +244,10 @@ async function test(name, fn) {
         });
         const vals = await page.evaluate(async b => {
             const f = (await PDFLib.PDFDocument.load(new Uint8Array(b))).getForm();
-            return { nome: f.getTextField('nome').getText(), aceito: f.getCheckBox('aceito').isChecked() };
+            return { nome: f.getTextField('nome').getText(), aceito: f.getCheckBox('aceito').isChecked(), cores: f.getOptionList('cores').getSelected() };
         }, Array.from(r.buf));
         await r.pg.close();
-        check(vals.nome === 'Maria da Silva' && vals.aceito === true, 'campos não foram preenchidos: ' + JSON.stringify(vals));
+        check(vals.nome === 'Maria da Silva' && vals.aceito === true && vals.cores.length === 2 && vals.cores.includes('azul') && vals.cores.includes('rosa'), 'campos não foram preenchidos: ' + JSON.stringify(vals));
     });
 
     await browser.close();
