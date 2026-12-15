@@ -108,10 +108,16 @@ App.register({
                         if (!mm[0]) { re.lastIndex++; continue; }
                         const s0 = mm.index, e0 = mm.index + mm[0].length;
                         for (const pt of parts) {
-                            const lo = Math.max(s0, pt.start), hi = Math.min(e0, pt.start + pt.len);
-                            if (hi <= lo) continue;
-                            const fa = (lo - pt.start) / pt.len, fb = (hi - pt.start) / pt.len;
-                            if (addRect(n - 1, pt.m[4] + pt.w * fa - 1.5, pt.m[5] - pt.hgt * 0.85, pt.w * (fb - fa) + 3, pt.hgt * 1.05)) found++;
+                            if (Math.min(e0, pt.start + pt.len) <= Math.max(s0, pt.start)) continue;
+                            // cobre o trecho inteiro (com folga): a posição de cada letra é só uma estimativa
+                            const [m0, m1, m2, m3, m4, m5] = pt.m;
+                            const L = Math.hypot(m0, m1) || 1;
+                            const ux = m0 / L * pt.w, uy = m1 / L * pt.w;   // ao longo da linha
+                            const corners = [[0, 0], [ux, uy], [m2 * 1.05, m3 * 1.05], [ux + m2 * 1.05, uy + m3 * 1.05],
+                                [-m2 * 0.3, -m3 * 0.3], [ux - m2 * 0.3, uy - m3 * 0.3]].map(c => [m4 + c[0], m5 + c[1]]);
+                            const xs = corners.map(c => c[0]), ys = corners.map(c => c[1]);
+                            const x0 = Math.min(...xs) - 2, y0 = Math.min(...ys) - 2;
+                            if (addRect(n - 1, x0, y0, Math.max(...xs) + 2 - x0, Math.max(...ys) + 2 - y0)) found++;
                         }
                     }
                 }

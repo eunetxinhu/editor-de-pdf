@@ -43,6 +43,11 @@ async function makeFixtures() {
         sp.drawText('CPF 987.654.', { x: 50, y: 600, size: 14, font: sf });
         sp.drawText('321-00', { x: 50 + sf.widthOfTextAtSize('CPF 987.654.', 14), y: 600, size: 14, font: sb });
         const splitBytes = Array.from(await sd.save());
+        // texto proporcional: o termo fica no meio de um trecho com letras de larguras bem diferentes
+        const pd = await PDFLib.PDFDocument.create();
+        const pf = await pd.embedFont(PDFLib.StandardFonts.Helvetica);
+        pd.addPage([595, 842]).drawText('WWWW iiii SEGREDO llll MMMM', { x: 50, y: 600, size: 20, font: pf });
+        const propBytes = Array.from(await pd.save());
         // formulário
         const fd = await PDFLib.PDFDocument.create();
         const fp = fd.addPage([595, 842]);
@@ -65,12 +70,12 @@ async function makeFixtures() {
         const docx = await Libs.docx();
         const wd = new docx.Document({ sections: [{ children: [new docx.Paragraph('Olá mundo')] }] });
         const dx = Array.from(new Uint8Array(await (await docx.Packer.toBlob(wd)).arrayBuffer()));
-        return { a, b, changed, formBytes, splitBytes, png, dx };
+        return { a, b, changed, formBytes, splitBytes, propBytes, png, dx };
     });
     const w = (n, buf) => { const p = path.join(tmp, n); fs.writeFileSync(p, buf); return p; };
     return {
         a: w('a.pdf', Buffer.from(data.a)), b: w('b.pdf', Buffer.from(data.b)),
-        split: w('split.pdf', Buffer.from(data.splitBytes)), changed: w('alterado.pdf', Buffer.from(data.changed)), form: w('form.pdf', Buffer.from(data.formBytes)),
+        prop: w('prop.pdf', Buffer.from(data.propBytes)), split: w('split.pdf', Buffer.from(data.splitBytes)), changed: w('alterado.pdf', Buffer.from(data.changed)), form: w('form.pdf', Buffer.from(data.formBytes)),
         png: w('foto.png', Buffer.from(data.png, 'base64')), docx: w('texto.docx', Buffer.from(data.dx)),
     };
 }
@@ -227,6 +232,24 @@ async function test(name, fn) {
             await pg.getByText(/trechos? marcados?|Nada encontrado/).waitFor({ timeout: 15000 });
         }, 1);
         check(!/987\.654/.test(info.text), 'o CPF partido continuou no PDF');
+    });
+    await test('redigir: a tarja cobre o trecho inteiro, sem sobrar pixels', async () => {
+        const r = await runTool('redact', F.prop, async pg => {
+            await pg.locator('.panel textarea').fill('SEGREDO');
+            await pg.getByRole('button', { name: 'Procurar e marcar' }).click();
+            await pg.getByText(/trechos? marcados?/).waitFor({ timeout: 15000 });
+        });
+        const light = await page.evaluate(async b => {
+            const doc = await PDF.open(new Uint8Array(b));
+            const { canvas } = await PDF.render(doc, 1, { scale: 1 });
+            const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+            // faixa do texto (y = 600 → linha 842-600 = 242 na tela), de x = 50 até o fim da frase
+            let bright = 0;
+            for (let y = 225; y < 246; y++) for (let x = 52; x < 300; x++) if (d[(y * canvas.width + x) * 4] > 128) bright++;
+            return bright;
+        }, Array.from(r.buf));
+        await r.pg.close();
+        check(light < 40, `sobraram ${light} pixels claros na área do texto`);
     });
     await test('comparar PDFs', async () => {
         const info = await pdfOut('compare', [F.a, F.changed]);
